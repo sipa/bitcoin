@@ -82,6 +82,15 @@ public:
         SipRound();
         return m_v0 ^ m_v1 ^ m_v2 ^ m_v3;
     }
+    /** Mutably finalize this state with 3 SipRounds, and return the resulting hash. */
+    ALWAYS_INLINE uint64_t Finalize3() noexcept
+    {
+        m_v2 ^= FINALIZER;
+        SipRound();
+        SipRound();
+        SipRound();
+        return m_v0 ^ m_v1 ^ m_v2 ^ m_v3;
+    }
     /** Mutably finalize this state with 3 SipRounds using the unpadded finalizer, and return the
      *  resulting hash. */
     ALWAYS_INLINE uint64_t Finalize3U() noexcept
@@ -190,6 +199,26 @@ public:
                       .Compress1(extra)
                       .Finalize3U();
     }
+};
+
+/** SipHash-1-3 for byte strings, computed in one call.
+ *
+ * This is SipHash with 1 round per input block instead of 2, and 3 finalization rounds instead of
+ * 4. See SipHasher13UJ above for when the reduced number of rounds is acceptable.
+ *
+ * The internal state is immutable, so instances can be reused for multiple hashes with the same
+ * key.
+ */
+class SipHash13
+{
+    SipHashState m_state;
+
+public:
+    /** Construct a SipHash-1-3 calculator initialized with 128-bit key (k0, k1). */
+    SipHash13(uint64_t k0, uint64_t k1) noexcept : m_state{k0, k1} {}
+
+    /** Compute the 64-bit SipHash-1-3 of data. */
+    uint64_t operator()(std::span<const unsigned char> data) const noexcept;
 };
 
 /**
