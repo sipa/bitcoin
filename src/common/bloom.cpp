@@ -4,6 +4,7 @@
 
 #include <common/bloom.h>
 
+#include <compat/prefetch.h>
 #include <crypto/siphash.h>
 #include <hash.h>
 #include <primitives/transaction.h>
@@ -17,6 +18,7 @@
 #include <util/overflow.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <compare>
 #include <vector>
@@ -169,6 +171,9 @@ bool CBloomFilter::IsRelevantAndUpdate(const CTransaction& tx)
     return false;
 }
 
+/** The maximum number of hash functions of a CRollingBloomFilter. */
+static constexpr int ROLLING_MAX_HASH_FUNCS{50};
+
 /** Construct a hasher with a new random key. */
 static SipHash13 RandomHasher()
 {
@@ -186,7 +191,7 @@ CRollingBloomFilter::CRollingBloomFilter(const unsigned int nElements, const dou
     double logFpRate = log(fpRate);
     /* The optimal number of hash functions is log(fpRate) / log(0.5), but
      * restrict it to the range 1-50. */
-    nHashFuncs = std::max(1, std::min((int)round(logFpRate / log(0.5)), 50));
+    nHashFuncs = std::max(1, std::min((int)round(logFpRate / log(0.5)), ROLLING_MAX_HASH_FUNCS));
     /* In this rolling bloom filter, we'll store between 2 and 3 generations of nElements / 2 entries. */
     nEntriesPerGeneration = CeilDiv(nElements, 2u);
     uint32_t nMaxElements = nEntriesPerGeneration * 3;
@@ -231,10 +236,17 @@ void CRollingBloomFilter::insert(std::span<const unsigned char> vKey)
     const uint64_t positions{uint64_t{data.size()} * 32};
     /* The item's positions are drawn from a generator that is seeded with the hash of the item. */
     InsecureRandomContext rng{m_hasher(vKey)};
+    /* Setting a position needs its part of the table, which is often not in the CPU's cache.
+     * Draw all positions first, and tell the CPU about them, so that it loads those parts at the
+     * same time. */
+    std::array<uint64_t, ROLLING_MAX_HASH_FUNCS> pos;
     for (int n = 0; n < nHashFuncs; n++) {
-        const uint64_t pos{FastRange64(rng.rand64(), positions)};
-        const int bit{int(pos & 0x3F)};
-        const uint64_t idx{(pos >> 6) * 2};
+        pos[n] = FastRange64(rng.rand64(), positions);
+        PrefetchWrite(&data[(pos[n] >> 6) * 2]);
+    }
+    for (int n = 0; n < nHashFuncs; n++) {
+        const int bit{int(pos[n] & 0x3F)};
+        const uint64_t idx{(pos[n] >> 6) * 2};
         data[idx] = (data[idx] & ~(uint64_t{1} << bit)) | uint64_t(nGeneration & 1) << bit;
         data[idx + 1] = (data[idx + 1] & ~(uint64_t{1} << bit)) | uint64_t(nGeneration >> 1) << bit;
     }
