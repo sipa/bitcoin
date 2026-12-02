@@ -92,7 +92,7 @@ public:
  * clear() the method reset() is provided, which also changes the key to decrease
  * the impact of false-positives.
  *
- * An item is hashed once, with SipHash-2-4, and its positions are drawn from an
+ * An item is hashed once, with SipHash-1-3, and its positions are drawn from an
  * InsecureRandomContext (Xoroshiro128++) that is seeded with that hash.
  *
  * Because that hash has 64 bits, nElements / fpRate must be at most 2^56.
@@ -129,9 +129,8 @@ private:
     int nEntriesThisGeneration{0};
     int nGeneration{1};
     std::vector<uint64_t> data;
-    //! A hasher with the filter's key, and no data written to it. reset() replaces it by one with
-    //! a new key.
-    CSipHasher m_hasher;
+    //! The salted hash function for items. reset() replaces it by one with a new key.
+    SipHash13 m_hasher;
     int nHashFuncs;
 };
 

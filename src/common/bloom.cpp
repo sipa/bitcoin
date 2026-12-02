@@ -170,7 +170,7 @@ bool CBloomFilter::IsRelevantAndUpdate(const CTransaction& tx)
 }
 
 /** Construct a hasher with a new random key. */
-static CSipHasher RandomHasher()
+static SipHash13 RandomHasher()
 {
     FastRandomContext rng;
     return {rng.rand64(), rng.rand64()};
@@ -230,7 +230,7 @@ void CRollingBloomFilter::insert(std::span<const unsigned char> vKey)
     /* There are 64 positions for every two integers in data. */
     const uint64_t positions{uint64_t{data.size()} * 32};
     /* The item's positions are drawn from a generator that is seeded with the hash of the item. */
-    InsecureRandomContext rng{CSipHasher{m_hasher}.Write(vKey).Finalize()};
+    InsecureRandomContext rng{m_hasher(vKey)};
     for (int n = 0; n < nHashFuncs; n++) {
         const uint64_t pos{FastRange64(rng.rand64(), positions)};
         const int bit{int(pos & 0x3F)};
@@ -243,7 +243,7 @@ void CRollingBloomFilter::insert(std::span<const unsigned char> vKey)
 bool CRollingBloomFilter::contains(std::span<const unsigned char> vKey) const
 {
     const uint64_t positions{uint64_t{data.size()} * 32};
-    InsecureRandomContext rng{CSipHasher{m_hasher}.Write(vKey).Finalize()};
+    InsecureRandomContext rng{m_hasher(vKey)};
     for (int n = 0; n < nHashFuncs; n++) {
         const uint64_t pos{FastRange64(rng.rand64(), positions)};
         const uint64_t idx{(pos >> 6) * 2};
