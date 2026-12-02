@@ -256,11 +256,20 @@ bool CRollingBloomFilter::contains(std::span<const unsigned char> vKey) const
 {
     const uint64_t positions{uint64_t{data.size()} * 32};
     InsecureRandomContext rng{m_hasher(vKey)};
+    /* Testing a position needs its part of the table, which is often not in the CPU's cache. The
+     * lookup stops at the first position that is not set, and the CPU cannot predict which one
+     * that is. When it wrongly expects the lookup to stop, it only starts loading the parts for
+     * the later positions once it knows better. So, as in insert(), draw all positions first, and
+     * tell the CPU about them. */
+    std::array<uint64_t, ROLLING_MAX_HASH_FUNCS> pos;
     for (int n = 0; n < nHashFuncs; n++) {
-        const uint64_t pos{FastRange64(rng.rand64(), positions)};
-        const uint64_t idx{(pos >> 6) * 2};
+        pos[n] = FastRange64(rng.rand64(), positions);
+        PrefetchRead(&data[(pos[n] >> 6) * 2]);
+    }
+    for (int n = 0; n < nHashFuncs; n++) {
         /* If the relevant bit is not set in either integer, the filter does not contain vKey. */
-        if ((((data[idx] | data[idx + 1]) >> (pos & 0x3F)) & 1) == 0) return false;
+        const uint64_t idx{(pos[n] >> 6) * 2};
+        if ((((data[idx] | data[idx + 1]) >> (pos[n] & 0x3F)) & 1) == 0) return false;
     }
     return true;
 }
